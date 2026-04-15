@@ -65,6 +65,7 @@ class Node:
     node_type: str          # pickup | delivery | fusion | depot
     x        : float        # geographic x-coordinate (used for heuristic)
     y        : float        # geographic y-coordinate
+    h_value  : float = 0.0  # predefined heuristic value for this node
 
     def __hash__(self):  return hash(self.node_id)
     def __eq__(self, o): return self.node_id == o.node_id
@@ -154,6 +155,34 @@ class LogisticsGraph:
 
 
 # =============================================================================
+# HEURISTIC INITIALIZATION
+# =============================================================================
+
+def initialize_heuristics(graph: LogisticsGraph) -> None:
+    """
+    Initialize predefined heuristic values h(n) for all nodes.
+    
+    Heuristic Strategy:
+    - Depot nodes (h=0): Starting points, no distance penalty
+    - Pickup nodes (h=1): Source nodes with minimal lookahead
+    - Fusion nodes (h=2): Junction nodes, moderate lookahead benefit
+    - Delivery nodes (h=3): Destination-like nodes, high lookahead value
+    
+    These values represent the estimated cost to reach a favorable state from each node.
+    The h(n) values are combined with euclidean distance in A* for informed search.
+    """
+    node_type_heuristics = {
+        NODE_DEPOT    : 0.0,
+        NODE_PICKUP   : 1.0,
+        NODE_FUSION   : 2.0,
+        NODE_DELIVERY : 3.0,
+    }
+    
+    for node_id, node in graph.nodes.items():
+        node.h_value = node_type_heuristics.get(node.node_type, 0.0)
+
+
+# =============================================================================
 # SECTION 3 — A* SEARCH ENGINE
 # =============================================================================
 
@@ -179,6 +208,9 @@ class AStarOptimizer:
         """
         Returns (path, cost) from start to goal.
         fusion_bonus: optional dict {node_id: Φ value} for VF-A* mode.
+        
+        f(n) = g(n) + h(n) - Φ(n)
+        where h(n) = h_euclidean(n, goal) + h_node(n) [predefined node heuristic]
         """
         if fusion_bonus is None:
             fusion_bonus = {}
@@ -202,8 +234,13 @@ class AStarOptimizer:
             for edge in self.graph.get_neighbors(current):
                 new_g = g + edge.cost
                 phi   = fusion_bonus.get(edge.target, 0.0)
-                h     = self.graph.euclidean(edge.target, goal)
-                new_f = new_g + h - phi            # VF-A* formula
+                
+                # Combined heuristic: euclidean distance + predefined node heuristic
+                h_euclidean = self.graph.euclidean(edge.target, goal)
+                h_node      = self.graph.nodes[edge.target].h_value
+                h           = h_euclidean + h_node
+                
+                new_f = new_g + h - phi            # VF-A* formula with node heuristic
 
                 if edge.target not in visited or visited.get(edge.target, math.inf) > new_g:
                     heapq.heappush(open_heap,
@@ -502,8 +539,19 @@ def _node_positions(graph: LogisticsGraph) -> Dict[str, Tuple[float, float]]:
 
 
 def _draw_graph_base(ax, graph: LogisticsGraph, pos: Dict,
-                     title: str = "", alpha_edges: float = 0.4):
-    """Draws the base road network (edges + nodes) on `ax`."""
+                     title: str = "", alpha_edges: float = 0.4,
+                     show_heuristics: bool = True):
+    """
+    Draws the base road network (edges + nodes) on `ax`.
+    
+    Args:
+        ax: matplotlib axis
+        graph: LogisticsGraph instance
+        pos: node positions dict {node_id: (x, y)}
+        title: title for the plot
+        alpha_edges: edge transparency
+        show_heuristics: if True, display h(n) values below node IDs
+    """
     ax.set_facecolor(PALETTE["bg"])
 
     # Draw edges
@@ -531,11 +579,21 @@ def _draw_graph_base(ax, graph: LogisticsGraph, pos: Dict,
         ax.scatter(xs, ys, s=sizes[ntype], c=PALETTE[ntype],
                    zorder=3, edgecolors="white", linewidths=0.6)
         for n in nodes:
+            # Display node ID
             ax.annotate(n.node_id,
                         xy=(pos[n.node_id][0], pos[n.node_id][1]),
                         xytext=(0, 6), textcoords="offset points",
                         fontsize=5.5, color=PALETTE["text"],
                         ha="center", zorder=4)
+            
+            # Display heuristic value h(n) if requested
+            if show_heuristics and n.h_value > 0:
+                h_label = f"h={n.h_value:.0f}"
+                ax.annotate(h_label,
+                            xy=(pos[n.node_id][0], pos[n.node_id][1]),
+                            xytext=(0, -12), textcoords="offset points",
+                            fontsize=4.5, color=PALETTE["subtext"],
+                            ha="center", zorder=4, style="italic")
 
     if title:
         ax.set_title(title, color=PALETTE["text"], fontsize=9,

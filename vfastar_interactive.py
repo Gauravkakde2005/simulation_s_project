@@ -23,7 +23,8 @@ from enum import Enum
 
 from project import (
     LogisticsGraph, Vehicle, AStarOptimizer, FusionEngine,
-    build_pune_network, create_vehicles, _node_positions
+    build_pune_network, create_vehicles, _node_positions,
+    initialize_heuristics
 )
 
 
@@ -89,6 +90,7 @@ class VFAStarInteractiveSimulator:
     def _init_simulation(self):
         """Initialize the simulation with the first step."""
         graph = build_pune_network()
+        initialize_heuristics(graph)  # Initialize h(n) values for all nodes
         vehicles = create_vehicles()
         optimizer = AStarOptimizer(graph)
         engine = FusionEngine(graph, optimizer)
@@ -98,7 +100,7 @@ class VFAStarInteractiveSimulator:
         state = SimulationState(
             step_index=0,
             step_type=StepType.INIT_NETWORK,
-            description="Network initialized: Pune Industrial Corridor road network",
+            description="Network initialized: Pune Industrial Corridor road network with heuristic values",
             graph=graph,
             vehicles=vehicles,
             optimizer=optimizer,
